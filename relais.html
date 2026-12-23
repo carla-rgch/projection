@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Test du relais</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  body{margin:0;padding:20px;background:#04121c;color:#cfe;font:16px/1.5 system-ui,sans-serif}
+  h1{font-size:20px;margin:0 0 12px}
+  button{font:inherit;padding:14px 22px;border:0;border-radius:999px;background:#7fe8f5;color:#04121c;font-weight:600}
+  .t{margin:14px 0;padding:12px 14px;border-radius:12px;background:#0a2230}
+  .ok{border-left:5px solid #4cd98a}.ko{border-left:5px solid #ff6b6b}.wait{border-left:5px solid #888}
+  small{color:#8ab}
+  pre{white-space:pre-wrap;word-break:break-word;margin:6px 0 0;color:#9cd}
+</style></head><body>
+<h1>Test du relais (ntfy.sh)</h1>
+<p><small>Appuyez sur le bouton, attendez environ 8 secondes, puis envoyez-moi une capture d'écran de toute la page.</small></p>
+<button id="go">Lancer le test</button>
+<div id="out"></div>
+<script src="config.js"></script>
+<script>
+const RELAY = new URLSearchParams(location.search).get('relay') || 'https://ntfy.sh';
+const URL_ = RELAY + '/' + window.TOPIC;
+const out = document.getElementById('out');
+function line(id, title) { let d = document.getElementById(id); if (!d) { d = document.createElement('div'); d.id = id; out.appendChild(d); } d.className = 't wait'; d.innerHTML = '<b>' + title + '</b><pre>en cours…</pre>'; return d; }
+function done(d, ok, text) { d.className = 't ' + (ok ? 'ok' : 'ko'); d.querySelector('pre').textContent = text; }
+function timeout(ms) { return new Promise((_, rej) => setTimeout(() => rej(new Error('pas de réponse après ' + ms / 1000 + ' s')), ms)); }
+async function run() {
+  out.innerHTML = '';
+  const info = line('i0', 'Appareil'); done(info, true, navigator.userAgent + '\nAdresse de la page : ' + location.origin + '\nRelais testé : ' + URL_);
+
+  const a = line('a', '1. Envoi comme le fait l\'appli (POST, réponse lisible)');
+  try { const r = await Promise.race([fetch(URL_, { method: 'POST', body: 'test-relais' }), timeout(8000)]); const t = await r.text(); done(a, r.ok, 'Code ' + r.status + '\n' + t.slice(0, 200)); }
+  catch (e) { done(a, false, 'ÉCHEC : ' + e.message + '\n(si les tests 2 et 3 réussissent, c\'est un refus du relais ou de l\'autorisation CORS)'); }
+
+  const b = line('b', '2. Envoi par adresse simple (GET, réponse lisible)');
+  try { const r = await Promise.race([fetch(URL_ + '/publish?message=test-get'), timeout(8000)]); const t = await r.text(); done(b, r.ok, 'Code ' + r.status + '\n' + t.slice(0, 200)); }
+  catch (e) { done(b, false, 'ÉCHEC : ' + e.message); }
+
+  const c = line('c', '3. Envoi sans lire la réponse (no-cors)');
+  try { await Promise.race([fetch(URL_, { method: 'POST', body: 'test-nocors', mode: 'no-cors' }), timeout(8000)]); done(c, true, 'Le message est parti (le réseau passe). La réponse n\'est pas lisible, c\'est normal.'); }
+  catch (e) { done(c, false, 'ÉCHEC : ' + e.message + '\n(le réseau lui-même bloque ntfy.sh)'); }
+
+  const d = line('d', '4. Écoute du canal (ce que fait l\'écran de projection)');
+  await new Promise(res => {
+    let es, fin = false; const end = (ok, t) => { if (fin) return; fin = true; try { es.close(); } catch {} done(d, ok, t); res(); };
+    try { es = new EventSource(URL_ + '/sse'); es.onopen = () => end(true, 'Connecté au canal.'); es.onerror = () => setTimeout(() => end(false, 'ÉCHEC : connexion impossible au canal.'), 3000); }
+    catch (e) { end(false, 'ÉCHEC : ' + e.message); }
+    setTimeout(() => end(false, 'ÉCHEC : pas de connexion après 8 s'), 8000);
+  });
+  const f = line('f', 'Terminé'); done(f, true, 'Faites une capture d\'écran de cette page et envoyez-la.');
+}
+document.getElementById('go').onclick = run;
+</script></body></html>
