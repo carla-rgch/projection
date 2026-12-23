@@ -66,11 +66,15 @@ const RELAY = Q.get('relay') || 'https://ntfy.sh';
 if (Q.has('debug')) document.body.classList.add('debug');
 const ui = document.getElementById('ui'), zonesEl = document.getElementById('zones'), err = document.getElementById('err');
 function send(cmd) {
-  // Envoi « sans lire la réponse » (no-cors) : sur certains iPhone le navigateur refuse de lire la réponse du relais (« Load failed »)
-  // alors que le message part bien. On ne signale une erreur que si le réseau lui-même échoue.
-  return fetch(RELAY + '/' + window.TOPIC, { method: 'POST', body: cmd, mode: 'no-cors' })
-    .then(() => { err.style.display = 'none'; })
-    .catch(e => { err.textContent = 'Message non envoyé (' + e.message + '). Vérifiez la connexion internet.'; err.style.display = 'block'; });
+  // Version d'envoi v7. Envoi « sans lire la réponse » (no-cors), avec en secours sendBeacon : certains navigateurs d'iPhone refusent de lire la réponse du relais (« Load failed »)
+  // alors que le message part bien. On ne signale une erreur que si les deux méthodes échouent.
+  const url = RELAY + '/' + window.TOPIC, ok = () => { err.style.display = 'none'; };
+  return fetch(url, { method: 'POST', body: cmd, mode: 'no-cors' }).then(ok)
+    .catch(e1 => {
+      let b = false; try { b = navigator.sendBeacon(url, cmd); } catch (e) {}
+      if (b) return ok();
+      err.textContent = 'Message non envoyé [v7] (' + e1.message + '). Vérifiez la connexion internet.'; err.style.display = 'block';
+    });
 }
 let busy = false;
 const later = (ms, fn) => setTimeout(fn, ms);
